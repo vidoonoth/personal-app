@@ -1,5 +1,9 @@
 import { useEffect } from "react";
 import { motion, useScroll, useSpring } from "framer-motion";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
 import About from "./components/About";
@@ -12,6 +16,9 @@ import Footer from "./components/Footer";
 import Certificate from "./components/certificate";
 import SectionDivider from "./components/SectionDivider";
 
+// Register ScrollTrigger plugin once globally
+gsap.registerPlugin(ScrollTrigger);
+
 function App() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -21,12 +28,65 @@ function App() {
   });
 
   useEffect(() => {
+    // Respect prefers-reduced-motion: if active, bypass smooth scrolling
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (prefersReducedMotion) {
+      ScrollTrigger.refresh();
+      return;
+    }
+
+    const lenis = new Lenis({
+      duration: 1.1,
+      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      smoothWheel: true,
+      touchMultiplier: 1.5,
+    });
+
+    // Synchronize Lenis scroll position with ScrollTrigger
+    lenis.on("scroll", ScrollTrigger.update);
+
+    // Drive Lenis from GSAP's central ticker to ensure frame-rate synchronization
+    const tickerCallback = (time) => {
+      lenis.raf(time * 1000);
+    };
+
+    gsap.ticker.add(tickerCallback);
+    gsap.ticker.lagSmoothing(0);
+
+    // Smooth scroll for internal anchor links (e.g. #about, #experience)
+    const handleAnchorClick = (e) => {
+      const anchor = e.target.closest('a[href^="#"]');
+      if (!anchor) return;
+      const targetId = anchor.getAttribute("href");
+      if (!targetId || targetId === "#") return;
+      const targetEl = document.querySelector(targetId);
+      if (targetEl) {
+        e.preventDefault();
+        lenis.scrollTo(targetEl, { offset: -40, duration: 1.2 });
+      }
+    };
+
+    document.addEventListener("click", handleAnchorClick);
+
+    // Initial check for URL hash on load
     if (window.location.hash) {
       setTimeout(() => {
         const el = document.querySelector(window.location.hash);
-        if (el) el.scrollIntoView({ behavior: "smooth" });
-      }, 150);
+        if (el) lenis.scrollTo(el, { offset: -40, duration: 1.2 });
+      }, 300);
     }
+
+    // Refresh ScrollTrigger once fonts and assets are settled
+    window.addEventListener("load", () => ScrollTrigger.refresh());
+
+    return () => {
+      document.removeEventListener("click", handleAnchorClick);
+      lenis.destroy();
+      gsap.ticker.remove(tickerCallback);
+    };
   }, []);
 
   return (
